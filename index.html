@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Doctor Strange Magic Filter - Gesture Controlled</title>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+  
+  <!-- MediaPipe CDN Utilities -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    :root {
+      --bg-dark: #080710;
+      --panel-bg: rgba(255, 255, 255, 0.05);
+      --orange-glow: #ff8c00;
+      --blue-glow: #00bfff;
+      --red-glow: #ff3333;
+      --text-main: #f0f0f5;
+      --text-muted: #a0a0b0;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: 'Outfit', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(circle at 10% 20%, rgba(255, 140, 0, 0.05) 0%, transparent 40%),
+        radial-gradient(circle at 90% 80%, rgba(0, 191, 255, 0.05) 0%, transparent 40%);
+    }
+
+    header {
+      padding: 20px 40px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(10px);
+      z-index: 10;
+    }
+
+    .logo-container {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-glow {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--orange-glow);
+      box-shadow: 0 0 12px var(--orange-glow);
+      animation: pulse 2s infinite alternate;
+    }
+
+    h1 {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: 2px;
+      background: linear-gradient(to right, #ff8c00, #ff0055);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .badge {
+      background: rgba(255, 140, 0, 0.15);
+      border: 1px solid var(--orange-glow);
+      color: var(--orange-glow);
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      box-shadow: 0 0 8px rgba(255, 140, 0, 0.2);
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      gap: 30px;
+      padding: 30px 40px;
+      max-width: 1600px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 1024px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Video & Canvas Container */
+    .viewport-card {
+      background: var(--panel-bg);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 24px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+    }
+
+    .canvas-container {
+      position: relative;
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 16 / 9;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      background: #000;
+    }
+
+    #webcam {
+      display: none;
+    }
+
+    #output-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      transform: scaleX(-1); /* Mirror view for natural interaction */
+    }
+
+    .status-overlay {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      z-index: 5;
+      transition: opacity 0.5s ease;
+    }
+
+    .spinner {
+      border: 4px solid rgba(255, 255, 255, 0.1);
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      border-left-color: var(--orange-glow);
+      animation: spin 1s linear infinite;
+      margin: 0 auto 15px auto;
+      box-shadow: 0 0 15px rgba(255, 140, 0, 0.3);
+    }
+
+    /* Sidebar: Gesture Spellbook Card */
+    .controls-card {
+      background: var(--panel-bg);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 24px;
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 25px;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+      max-height: calc(100vh - 120px);
+      overflow-y: auto;
+    }
+
+    .section-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+      border-left: 3px solid var(--orange-glow);
+      padding-left: 10px;
+      margin-bottom: 5px;
+      background: linear-gradient(to right, #ff8c00, #ff5500);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .description {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 10px;
+    }
+
+    /* Real-time feedback monitor */
+    .monitor-panel {
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 12px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .monitor-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .monitor-value {
+      font-family: 'Orbitron', sans-serif;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .monitor-value.orange { color: var(--orange-glow); }
+    .monitor-value.blue { color: var(--blue-glow); }
+    .monitor-value.red { color: var(--red-glow); }
+
+    /* Spellbook entries styling */
+    .spell-list {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .spell-item {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 12px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: all 0.3s ease;
+    }
+
+    .spell-item:hover {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 140, 0, 0.15);
+    }
+
+    .spell-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: var(--text-main);
+    }
+
+    .spell-header span.emoji {
+      font-size: 1.1rem;
+    }
+
+    .spell-desc {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .spell-details {
+      margin-top: 5px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      border-left: 2px solid rgba(255, 255, 255, 0.1);
+      padding-left: 8px;
+    }
+
+    .spell-details span {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .btn-action {
+      background: linear-gradient(135deg, #ff8c00 0%, #ff5500 100%);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 20px;
+      font-family: 'Orbitron', sans-serif;
+      font-weight: 700;
+      font-size: 0.95rem;
+      letter-spacing: 1px;
+      cursor: pointer;
+      box-shadow: 0 4px 15px rgba(255, 140, 0, 0.4);
+      transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-action:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(255, 140, 0, 0.6);
+      background: linear-gradient(135deg, #ffaa00 0%, #ff6600 100%);
+    }
+
+    .btn-action.stop {
+      background: linear-gradient(135deg, #ff3333 0%, #cc0000 100%);
+      box-shadow: 0 4px 15px rgba(255, 51, 51, 0.4);
+    }
+
+    .btn-action.stop:hover {
+      background: linear-gradient(135deg, #ff5555 0%, #dd0000 100%);
+      box-shadow: 0 6px 20px rgba(255, 51, 51, 0.6);
+    }
+
+    @keyframes pulse {
+      from { transform: scale(1); opacity: 0.8; }
+      to { transform: scale(1.3); opacity: 1; box-shadow: 0 0 18px var(--orange-glow); }
+    }
+
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo-container">
+      <div class="logo-glow"></div>
+      <h1>Doctor Strange Magic Shield</h1>
+    </div>
+    <div class="badge">Gesture Control Active</div>
+  </header>
+
+  <main>
+    <!-- Left panel: Web-camera live processing screen -->
+    <div class="viewport-card">
+      <div class="canvas-container">
+        <!-- Overlay spinner loader -->
+        <div class="status-overlay" id="loading-spinner">
+          <div class="spinner"></div>
+          <p id="loading-text">Initializing Camera & Models...</p>
+        </div>
+        
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="output-canvas"></canvas>
+      </div>
+    </div>
+
+    <!-- Right panel: Interactive configurations and tools -->
+    <div class="controls-card">
+      <div>
+        <h2 class="section-title">Gesture Spellbook</h2>
+        <p class="description">Your hands are the source of magic. Control spell color, scale, and spin speed entirely via physical hand movements.</p>
+      </div>
+
+      <!-- Real-time Feedback Monitor -->
+      <div class="monitor-panel">
+        <div class="monitor-row">
+          <span>Active State:</span>
+          <span class="monitor-value" id="monitor-state">No Hand Detected</span>
+        </div>
+        <div class="monitor-row">
+          <span>Hand Tilt Angle:</span>
+          <span class="monitor-value" id="monitor-tilt">0°</span>
+        </div>
+        <div class="monitor-row">
+          <span>Spell Color:</span>
+          <span class="monitor-value orange" id="monitor-color">Orange</span>
+        </div>
+        <div class="monitor-row">
+          <span>Scale Multiplier:</span>
+          <span class="monitor-value" id="monitor-scale">1.0x</span>
+        </div>
+        <div class="monitor-row">
+          <span>Spin Speed:</span>
+          <span class="monitor-value" id="monitor-speed">1.5°/f</span>
+        </div>
+      </div>
+
+      <!-- Customize Option -->
+      <div class="control-group checkbox-group" style="background: rgba(255,255,255,0.02); padding: 12px 15px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 5px;">
+        <input type="checkbox" id="enable-spatial-portal" checked>
+        <label for="enable-spatial-portal" style="font-weight: 600; font-size: 0.85rem; cursor: pointer;">Enable Two-Hand Spatial Portal</label>
+      </div>
+
+      <!-- Spellbook entries -->
+      <div class="spell-list">
+        <!-- Spell 1: Palm Shield -->
+        <div class="spell-item">
+          <div class="spell-header">
+            <span class="emoji">🖐️</span>
+            <span>Open Palm Shield</span>
+          </div>
+          <div class="spell-desc">Open your hand toward the camera to summon the main rotating shield. Spread your fingers wider to grow the ring and tilt your hand to shift the palette.</div>
+          <div class="spell-details">
+            <span><span>✋ Straight (-15° to 15°)</span> <strong style="color: var(--orange-glow);">Orange (Mystic Classic)</strong></span>
+            <span><span>↖️ Tilt Left (&lt; -15°)</span> <strong style="color: var(--blue-glow);">Blue (Ice Magic)</strong></span>
+            <span><span>↗️ Tilt Right (&gt; 15°)</span> <strong style="color: var(--red-glow);">Red (Chaos Magic)</strong></span>
+          </div>
+        </div>
+
+        <!-- Spell 2: Mirror Dimension -->
+        <div class="spell-item">
+          <div class="spell-header">
+            <span class="emoji">✌️</span>
+            <span>Peace Sign Shift</span>
+          </div>
+          <div class="spell-desc">Raise your index and middle fingers together to force the shield into the Mirror Dimension palette, giving the rings a blue-green energy look.</div>
+        </div>
+
+        <!-- Spell 3: Flame Casting -->
+        <div class="spell-item">
+          <div class="spell-header">
+            <span class="emoji">☄️</span>
+            <span>Pointing Sparks</span>
+          </div>
+          <div class="spell-desc">Extend only your index finger to cast ember sparks from the fingertip. The flames flick outward in the pointing direction while the rest of the hand stays curled.</div>
+        </div>
+
+        <!-- Spell 4: Spatial Portal -->
+        <div class="spell-item">
+          <div class="spell-header">
+            <span class="emoji">🌌</span>
+            <span>Spatial Portal (Two Hands Open)</span>
+          </div>
+          <div class="spell-desc">Show both hands with open palms facing the camera to summon a massive spatial portal gateway. Move your hands closer or farther apart to dynamically open/close and scale the gateway!</div>
+        </div>
+
+        <!-- Spell 5: Spin Speed -->
+        <div class="spell-item">
+          <div class="spell-header">
+            <span class="emoji">🌀</span>
+            <span>Spin Speed (Tilt Intensity)</span>
+          </div>
+          <div class="spell-desc">The further you tilt your hand in either direction, the faster the magical circles will rotate. Keep it straighter to maintain a slower, steadier spin.</div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <button class="btn-action" id="toggle-camera">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/>
+        </svg>
+        <span>Toggle Active State</span>
+      </button>
+    </div>
+  </main>
+
+  <script src="demo.js"></script>
+</body>
+</html>
